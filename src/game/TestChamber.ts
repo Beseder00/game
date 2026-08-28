@@ -120,7 +120,7 @@ export function buildTestChamber(scene: Scene): Group {
     new MeshStandardMaterial({
       map: makeSignTexture(
         "CONTROL POINT TRANSFORMER",
-        "Pass config → object transforms\nChange form. Preserve motion.",
+        "Physics moves the body.\nExpression changes the form.",
       ),
       roughness: 0.8,
     }),
@@ -141,7 +141,7 @@ export function buildTestChamber(scene: Scene): Group {
   const outSign = new Mesh(
     new PlaneGeometry(4.2, 1.8),
     new MeshStandardMaterial({
-      map: makeSignTexture("3. TRANSFORMED", "Output uses transformer config"),
+      map: makeSignTexture("3. EXPRESSION", "Form from epigenetic state"),
       roughness: 0.8,
     }),
   );

@@ -1,23 +1,25 @@
 import { Vec3, type World } from "cannon-es";
 import type { Scene } from "three";
 import { DELIVERY_RECIPE, ObjectDeliveryUnit } from "./ObjectDeliveryUnit";
+import { launchVelocity } from "./resolvePhysicsTransform";
 
 export type CreateObjectOptions = {
   position: Vec3;
-  velocity: Vec3;
+  launchSpeed: number;
 };
 
-/** Create one object and send it toward the transformer. */
+/** Create one cube and launch it with real initial velocity (kinematics). */
 export function createObject(
   scene: Scene,
   world: World,
   options: CreateObjectOptions,
 ): ObjectDeliveryUnit {
+  const v = launchVelocity(options.launchSpeed);
   return new ObjectDeliveryUnit(
     scene,
     world,
     options.position.clone(),
-    options.velocity.clone(),
+    new Vec3(v.x, v.y, v.z),
     DELIVERY_RECIPE,
   );
 }

@@ -20,22 +20,25 @@ import { ControlPoint } from "./ControlPoint";
 import { createObject } from "./createObject";
 import { FollowCamera } from "./FollowCamera";
 import { ObjectDeliveryUnit, oduMaterial } from "./ObjectDeliveryUnit";
+import {
+  BASE_GRAVITY_Y,
+  DEFAULT_LAUNCH_SPEED,
+  gravityAccelY,
+} from "./resolvePhysicsTransform";
 import { buildTestChamber } from "./TestChamber";
 import type { TransformerControls } from "./types";
 
-const WORLD_GRAVITY_Y = -3.2;
-
 /**
  * Control Point Transformer:
- * create object → set physics controls → pass through → form is derived
- * from those physics changes (not a fixed mesh swap).
+ * create a cube → set physics and epigenetic knobs → pass through.
+ * Physics moves the same mass (F = m g, J = Δp). Expression changes the form.
  */
 export class Game {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(42, 1, 0.1, 200);
   private readonly renderer: WebGLRenderer;
   private readonly world = new World({
-    gravity: new Vec3(0, WORLD_GRAVITY_Y, 0),
+    gravity: new Vec3(0, BASE_GRAVITY_Y, 0),
   });
   private readonly follow = new FollowCamera();
   private readonly units: ObjectDeliveryUnit[] = [];
@@ -46,9 +49,12 @@ export class Game {
   private running = true;
 
   private readonly transformerConfig: TransformerControls = {
+    launchSpeed: DEFAULT_LAUNCH_SPEED,
     gravityMultiplier: 1,
-    velocityScale: 1,
-    impulse: { x: 0.4, y: 0, z: 0 },
+    impulseMagnitude: 0.8,
+    methylation: 0.35,
+    plasticity: 0.55,
+    potency: 0.6,
   };
 
   constructor(host: HTMLElement) {
@@ -66,18 +72,36 @@ export class Game {
         <h1>Control Point Transformer</h1>
         <button type="button" data-create>Create Object</button>
         <div class="config">
-          <label>Velocity scale
-            <input data-velocity type="range" min="0.5" max="1.6" step="0.05" value="1" />
-            <span data-velocity-val>1.00</span>
-          </label>
-          <label>Gravity feel
-            <input data-gravity type="range" min="0.5" max="1.6" step="0.05" value="1" />
-            <span data-gravity-val>1.00</span>
-          </label>
-          <label>Impulse
-            <input data-impulse type="range" min="0" max="2" step="0.1" value="0.4" />
-            <span data-impulse-val>0.40</span>
-          </label>
+          <div class="config-block">
+            <h2>Physics</h2>
+            <label>Velocity
+              <input data-velocity type="range" min="4" max="12" step="0.2" value="7.2" />
+              <span data-velocity-val>7.2</span>
+            </label>
+            <label>Gravity
+              <input data-gravity type="range" min="0.4" max="1.8" step="0.05" value="1" />
+              <span data-gravity-val>1.00</span>
+            </label>
+            <label>Impulse
+              <input data-impulse type="range" min="0" max="6" step="0.2" value="0.8" />
+              <span data-impulse-val>0.80</span>
+            </label>
+          </div>
+          <div class="config-block">
+            <h2>Expression</h2>
+            <label>Methylation
+              <input data-methylation type="range" min="0" max="1" step="0.05" value="0.35" />
+              <span data-methylation-val>0.35</span>
+            </label>
+            <label>Plasticity
+              <input data-plasticity type="range" min="0" max="1" step="0.05" value="0.55" />
+              <span data-plasticity-val>0.55</span>
+            </label>
+            <label>Potency
+              <input data-potency type="range" min="0" max="1" step="0.05" value="0.60" />
+              <span data-potency-val>0.60</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="hud-readout">
@@ -91,6 +115,7 @@ export class Game {
     this.setupLighting();
     this.setupLevel();
     this.setupTransformer();
+    this.syncWorldGravity();
 
     window.addEventListener("resize", this.onResize);
     this.onResize();
@@ -105,30 +130,61 @@ export class Game {
     const velocity = hud.querySelector<HTMLInputElement>("[data-velocity]")!;
     const gravity = hud.querySelector<HTMLInputElement>("[data-gravity]")!;
     const impulse = hud.querySelector<HTMLInputElement>("[data-impulse]")!;
+    const methylation = hud.querySelector<HTMLInputElement>("[data-methylation]")!;
+    const plasticity = hud.querySelector<HTMLInputElement>("[data-plasticity]")!;
+    const potency = hud.querySelector<HTMLInputElement>("[data-potency]")!;
+
     const velocityVal = hud.querySelector("[data-velocity-val]")!;
     const gravityVal = hud.querySelector("[data-gravity-val]")!;
     const impulseVal = hud.querySelector("[data-impulse-val]")!;
+    const methylationVal = hud.querySelector("[data-methylation-val]")!;
+    const plasticityVal = hud.querySelector("[data-plasticity-val]")!;
+    const potencyVal = hud.querySelector("[data-potency-val]")!;
 
     const sync = () => {
-      this.transformerConfig.velocityScale = Number(velocity.value);
+      this.transformerConfig.launchSpeed = Number(velocity.value);
       this.transformerConfig.gravityMultiplier = Number(gravity.value);
-      this.transformerConfig.impulse.x = Number(impulse.value);
-      velocityVal.textContent = this.transformerConfig.velocityScale.toFixed(2);
+      this.transformerConfig.impulseMagnitude = Number(impulse.value);
+      this.transformerConfig.methylation = Number(methylation.value);
+      this.transformerConfig.plasticity = Number(plasticity.value);
+      this.transformerConfig.potency = Number(potency.value);
+      this.syncWorldGravity();
+
+      velocityVal.textContent = this.transformerConfig.launchSpeed.toFixed(1);
       gravityVal.textContent =
         this.transformerConfig.gravityMultiplier.toFixed(2);
-      impulseVal.textContent = this.transformerConfig.impulse.x.toFixed(2);
+      impulseVal.textContent =
+        this.transformerConfig.impulseMagnitude.toFixed(2);
+      methylationVal.textContent =
+        this.transformerConfig.methylation.toFixed(2);
+      plasticityVal.textContent = this.transformerConfig.plasticity.toFixed(2);
+      potencyVal.textContent = this.transformerConfig.potency.toFixed(2);
     };
 
-    velocity.addEventListener("input", sync);
-    gravity.addEventListener("input", sync);
-    impulse.addEventListener("input", sync);
+    for (const input of [
+      velocity,
+      gravity,
+      impulse,
+      methylation,
+      plasticity,
+      potency,
+    ]) {
+      input.addEventListener("input", sync);
+    }
+  }
+
+  /** cannon-es applies F = m * world.gravity each step. This is weight, not a costume. */
+  private syncWorldGravity(): void {
+    this.world.gravity.y = gravityAccelY(
+      this.transformerConfig.gravityMultiplier,
+    );
   }
 
   private createAndSend(): void {
     if (this.units.length > 0) return;
     const unit = createObject(this.scene, this.world, {
       position: new Vec3(-10.2, 2.6, 0),
-      velocity: new Vec3(7.2, 0.15, 0),
+      launchSpeed: this.transformerConfig.launchSpeed,
     });
     this.units.push(unit);
   }
@@ -190,10 +246,7 @@ export class Game {
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
-    for (const unit of this.units) {
-      if (unit.alive) unit.applyGravityFeel(WORLD_GRAVITY_Y);
-    }
-
+    this.syncWorldGravity();
     this.world.step(1 / 60, dt, 3);
     this.transformer.update(dt);
 
@@ -202,13 +255,6 @@ export class Game {
       if (!unit.alive) {
         this.units.splice(i, 1);
         continue;
-      }
-
-      if (unit.formId === "delivery" && unit.body.position.x < 0.6) {
-        const targetY = 2.6;
-        const y = unit.body.position.y;
-        unit.body.velocity.y += (targetY - y) * 4 * dt;
-        unit.body.velocity.y *= 0.98;
       }
 
       const replacement = this.transformer.tryTransform(

@@ -30,7 +30,6 @@ export const DELIVERY_RECIPE: TransformRecipe = {
   mass: 1,
   stretch: { x: 1, y: 1, z: 1 },
   angularSpeed: 0,
-  gravityScale: 1,
   linearDamping: 0.01,
 };
 
@@ -74,13 +73,13 @@ function createShape(recipe: TransformRecipe) {
 }
 
 function createMaterial(recipe: TransformRecipe): MeshStandardMaterial {
-  const transformed = recipe.formId !== "delivery";
+  const expressed = recipe.formId !== "delivery";
   return new MeshStandardMaterial({
     color: recipe.color,
-    roughness: transformed ? 0.32 : 0.45,
-    metalness: transformed ? 0.5 : 0.15,
-    emissive: transformed ? recipe.color : 0x000000,
-    emissiveIntensity: transformed ? 0.18 : 0,
+    roughness: expressed ? 0.32 : 0.45,
+    metalness: expressed ? 0.5 : 0.15,
+    emissive: expressed ? recipe.color : 0x000000,
+    emissiveIntensity: expressed ? 0.18 : 0,
     flatShading:
       recipe.shape === "icosahedron" ||
       recipe.shape === "octahedron" ||
@@ -93,7 +92,6 @@ export class ObjectDeliveryUnit implements PhysicsActor {
   readonly body: Body;
   readonly recipe: TransformRecipe;
   formId: string;
-  gravityScale: number;
   alive = true;
 
   constructor(
@@ -105,7 +103,6 @@ export class ObjectDeliveryUnit implements PhysicsActor {
   ) {
     this.recipe = recipe;
     this.formId = recipe.formId;
-    this.gravityScale = recipe.gravityScale;
 
     this.mesh = new Mesh(createGeometry(recipe), createMaterial(recipe));
     this.mesh.scale.set(recipe.stretch.x, recipe.stretch.y, recipe.stretch.z);
@@ -128,18 +125,13 @@ export class ObjectDeliveryUnit implements PhysicsActor {
     });
     this.body.addShape(createShape(recipe));
     this.body.velocity.copy(velocity);
+    // Cube stays axis-aligned for a calm launch. Expression may tumble.
     this.body.fixedRotation = recipe.formId === "delivery";
     this.body.updateMassProperties();
     if (recipe.angularSpeed > 0) {
       this.body.angularVelocity.set(0.2, recipe.angularSpeed, 0.15);
     }
     world.addBody(this.body);
-  }
-
-  applyGravityFeel(worldGravityY: number): void {
-    const extra = this.gravityScale - 1;
-    if (Math.abs(extra) < 0.001) return;
-    this.body.force.y += extra * this.body.mass * worldGravityY;
   }
 
   sync(): void {
