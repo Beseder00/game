@@ -39,23 +39,11 @@ canvas {
   gap: 16px 20px;
 }
 
-#hud .hud-copy {
-  min-width: 220px;
-  max-width: 340px;
-}
-
 #hud h1 {
   font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-
-#hud p {
-  margin-top: 4px;
-  font-size: 0.78rem;
-  line-height: 1.35;
-  opacity: 0.8;
 }
 
 #hud button {
@@ -109,6 +97,3 @@ canvas {
   font-weight: 700;
 }
 
-#hud .form {
-  opacity: 0.85;
-}

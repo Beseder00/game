@@ -20,10 +20,6 @@ import { ControlPoint } from "./ControlPoint";
 import { createObject } from "./createObject";
 import { FollowCamera } from "./FollowCamera";
 import { ObjectDeliveryUnit, oduMaterial } from "./ObjectDeliveryUnit";
-import {
-  resolvePhysicsTransform,
-  typicalIncomingPhysics,
-} from "./resolvePhysicsTransform";
 import { buildTestChamber } from "./TestChamber";
 import type { TransformerControls } from "./types";
 
@@ -45,7 +41,6 @@ export class Game {
   private readonly units: ObjectDeliveryUnit[] = [];
   private transformer!: ControlPoint;
   private readonly hudStat: HTMLElement;
-  private readonly hudForm: HTMLElement;
   private transformCount = 0;
   private lastTime = performance.now();
   private running = true;
@@ -68,10 +63,7 @@ export class Game {
     hud.id = "hud";
     hud.innerHTML = `
       <div class="hud-main">
-        <div class="hud-copy">
-          <h1>Control Point Transformer</h1>
-          <p>Create an object. Set physics. Pass through — form comes from the field.</p>
-        </div>
+        <h1>Control Point Transformer</h1>
         <button type="button" data-create>Create Object</button>
         <div class="config">
           <label>Velocity scale
@@ -90,14 +82,11 @@ export class Game {
       </div>
       <div class="hud-readout">
         <div class="stat" data-stat>Transforms: 0</div>
-        <div class="form" data-form></div>
       </div>
     `;
     host.appendChild(hud);
     this.hudStat = hud.querySelector("[data-stat]")!;
-    this.hudForm = hud.querySelector("[data-form]")!;
     this.bindControls(hud);
-    this.refreshPrediction();
 
     this.setupLighting();
     this.setupLevel();
@@ -128,20 +117,11 @@ export class Game {
       gravityVal.textContent =
         this.transformerConfig.gravityMultiplier.toFixed(2);
       impulseVal.textContent = this.transformerConfig.impulse.x.toFixed(2);
-      this.refreshPrediction();
     };
 
     velocity.addEventListener("input", sync);
     gravity.addEventListener("input", sync);
     impulse.addEventListener("input", sync);
-  }
-
-  private refreshPrediction(): void {
-    const predicted = resolvePhysicsTransform(
-      this.transformerConfig,
-      typicalIncomingPhysics(),
-    );
-    this.hudForm.textContent = `Will become: ${predicted.formId} — ${predicted.label}`;
   }
 
   private createAndSend(): void {
@@ -235,10 +215,9 @@ export class Game {
         this.scene,
         this.world,
         unit,
-        (event) => {
+        () => {
           this.transformCount += 1;
           this.hudStat.textContent = `Transforms: ${this.transformCount}`;
-          this.hudForm.textContent = `Became: ${event.toFormId} — ${event.label}`;
         },
       );
       if (replacement) {
@@ -256,7 +235,6 @@ export class Game {
       ) {
         live.dispose(this.scene, this.world);
         this.units.splice(i, 1);
-        this.refreshPrediction();
       }
     }
 
