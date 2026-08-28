@@ -1,9 +1,13 @@
-import { Body, Box, Sphere, Vec3, type World } from "cannon-es";
+import { Body, Sphere, Vec3, type World } from "cannon-es";
 import {
-  BoxGeometry,
+  Color,
+  DoubleSide,
+  Group,
   Mesh,
   MeshStandardMaterial,
+  RingGeometry,
   SphereGeometry,
+  TorusGeometry,
   type Scene,
 } from "three";
 import {
@@ -19,47 +23,98 @@ export type TransformEvent = {
 };
 
 /**
- * One Control Point type for MVP:
- * visible trigger volume → destroy original → spawn transformed form
- * with velocity transfer + optional physics tweaks.
+ * Stargate-style Control Point:
+ * stone ring + purple vortex trigger → destroy original → spawn new form.
  */
 export class ControlPoint {
-  readonly mesh: Mesh;
+  readonly root: Group;
   readonly trigger: Body;
   readonly config: ControlPointConfig;
   private readonly cooldown = new WeakSet<object>();
-  /** Approx enter radius used by the MVP distance check. */
   private readonly radius: number;
+  private readonly vortex: Mesh;
+  private spin = 0;
 
   constructor(
     scene: Scene,
     world: World,
     position: Vec3,
     config: ControlPointConfig,
-    shape: "box" | "sphere" = "sphere",
   ) {
     this.config = config;
+    this.radius = 1.55;
+    this.root = new Group();
+    this.root.position.set(position.x, position.y, position.z);
 
-    const visual =
-      shape === "box"
-        ? new BoxGeometry(2.4, 2.4, 2.4)
-        : new SphereGeometry(1.35, 28, 18);
-
-    this.mesh = new Mesh(
-      visual,
+    // Outer carved ring
+    const ring = new Mesh(
+      new TorusGeometry(2.15, 0.28, 16, 64),
       new MeshStandardMaterial({
-        color: 0xffd166,
-        transparent: true,
-        opacity: 0.28,
-        roughness: 0.2,
-        metalness: 0.1,
-        emissive: 0xffd166,
-        emissiveIntensity: 0.35,
-        depthWrite: false,
+        color: 0x6d675f,
+        roughness: 0.55,
+        metalness: 0.35,
       }),
     );
-    this.mesh.position.set(position.x, position.y, position.z);
-    scene.add(this.mesh);
+    ring.rotation.y = Math.PI / 2;
+    ring.castShadow = true;
+    this.root.add(ring);
+
+    // Inner glyph band
+    const inner = new Mesh(
+      new TorusGeometry(1.85, 0.08, 10, 48),
+      new MeshStandardMaterial({
+        color: 0x3a3530,
+        emissive: 0x8b1e1e,
+        emissiveIntensity: 0.45,
+        roughness: 0.4,
+        metalness: 0.5,
+      }),
+    );
+    inner.rotation.y = Math.PI / 2;
+    this.root.add(inner);
+
+    // Pedestal
+    const pedestal = new Mesh(
+      new SphereGeometry(0.95, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      new MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7, metalness: 0.2 }),
+    );
+    pedestal.position.y = -2.05;
+    pedestal.scale.set(1.35, 1.1, 1.35);
+    pedestal.castShadow = true;
+    pedestal.receiveShadow = true;
+    this.root.add(pedestal);
+
+    // Purple energy vortex (visible trigger volume)
+    this.vortex = new Mesh(
+      new RingGeometry(0.2, 1.7, 48),
+      new MeshStandardMaterial({
+        color: new Color(0x7b2cbf),
+        emissive: new Color(0x9b5cff),
+        emissiveIntensity: 0.85,
+        transparent: true,
+        opacity: 0.55,
+        side: DoubleSide,
+        depthWrite: false,
+        roughness: 0.2,
+        metalness: 0.1,
+      }),
+    );
+    this.vortex.rotation.y = Math.PI / 2;
+    this.root.add(this.vortex);
+
+    const core = new Mesh(
+      new SphereGeometry(0.35, 16, 12),
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xcbb6ff,
+        emissiveIntensity: 1.2,
+        transparent: true,
+        opacity: 0.65,
+      }),
+    );
+    this.root.add(core);
+
+    scene.add(this.root);
 
     this.trigger = new Body({
       isTrigger: true,
@@ -69,20 +124,15 @@ export class ControlPoint {
       collisionFilterGroup: 4,
       collisionFilterMask: 0,
     });
-    if (shape === "box") {
-      this.trigger.addShape(new Box(new Vec3(1.2, 1.2, 1.2)));
-      this.radius = 1.5;
-    } else {
-      this.trigger.addShape(new Sphere(1.35));
-      this.radius = 1.35;
-    }
+    this.trigger.addShape(new Sphere(this.radius));
     world.addBody(this.trigger);
   }
 
-  /**
-   * If unit entered this volume and is eligible, transform it in place.
-   * Returns the replacement unit when a transform occurs.
-   */
+  update(dt: number): void {
+    this.spin += dt * 1.4;
+    this.vortex.rotation.z = this.spin;
+  }
+
   tryTransform(
     scene: Scene,
     world: World,
@@ -102,13 +152,10 @@ export class ControlPoint {
       this.config.impulse.y,
       this.config.impulse.z,
     );
-
-    // Apply gravity multiplier to the world briefly per-body via force scale:
-    // MVP exposes the knob on the control point; we bake it into vertical velocity.
     const velocityScale = this.config.velocityScale;
     const gravityBoost = new Vec3(
       0,
-      (this.config.gravityMultiplier - 1) * -2.5,
+      (this.config.gravityMultiplier - 1) * -1.5,
       0,
     );
     impulse.vadd(gravityBoost, impulse);
@@ -132,11 +179,9 @@ export class ControlPoint {
       },
     });
 
-    // Prevent immediate re-trigger on the new body while still overlapping.
     this.cooldown.add(replacement.body);
     unit.dispose(scene, world);
-    this.burst(scene, replacement.body.position);
-
+    this.flash();
     return replacement;
   }
 
@@ -146,52 +191,16 @@ export class ControlPoint {
     const dx = a.x - b.x;
     const dy = a.y - b.y;
     const dz = a.z - b.z;
-    const distSq = dx * dx + dy * dy + dz * dz;
-    // Include unit half-extent so grazing passes still count as enter.
-    const enter = this.radius + 0.55;
-    return distSq <= enter * enter;
+    const enter = this.radius + 0.35;
+    return dx * dx + dy * dy + dz * dz <= enter * enter;
   }
 
-  /** Tiny particle burst stand-in (scaled cubes that fade). */
-  private burst(scene: Scene, at: Vec3): void {
-    const pieces: Mesh[] = [];
-    for (let i = 0; i < 6; i++) {
-      const m = new Mesh(
-        new BoxGeometry(0.12, 0.12, 0.12),
-        new MeshStandardMaterial({
-          color: 0xfff3b0,
-          emissive: 0xffd166,
-          emissiveIntensity: 0.8,
-        }),
-      );
-      m.position.set(
-        at.x + (Math.random() - 0.5) * 0.6,
-        at.y + (Math.random() - 0.5) * 0.6,
-        at.z + (Math.random() - 0.5) * 0.6,
-      );
-      scene.add(m);
-      pieces.push(m);
-    }
-
-    const start = performance.now();
-    const tick = () => {
-      const t = (performance.now() - start) / 450;
-      if (t >= 1) {
-        for (const m of pieces) {
-          scene.remove(m);
-          m.geometry.dispose();
-          (m.material as MeshStandardMaterial).dispose();
-        }
-        return;
-      }
-      for (const m of pieces) {
-        m.position.y += 0.02;
-        m.scale.multiplyScalar(0.96);
-        (m.material as MeshStandardMaterial).opacity = 1 - t;
-        (m.material as MeshStandardMaterial).transparent = true;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+  private flash(): void {
+    const mat = this.vortex.material as MeshStandardMaterial;
+    const base = mat.emissiveIntensity;
+    mat.emissiveIntensity = 2.2;
+    window.setTimeout(() => {
+      mat.emissiveIntensity = base;
+    }, 120);
   }
 }

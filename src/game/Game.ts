@@ -11,37 +11,52 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
-  Fog,
-  GridHelper,
-  Mesh,
-  MeshStandardMaterial,
+  HemisphereLight,
   PerspectiveCamera,
-  PlaneGeometry,
   Scene,
   WebGLRenderer,
 } from "three";
 import { ControlPoint } from "./ControlPoint";
+import { createObject } from "./createObject";
 import { FollowCamera } from "./FollowCamera";
 import { ObjectDeliveryUnit, oduMaterial } from "./ObjectDeliveryUnit";
-import { Spawner } from "./Spawner";
+import { buildTestChamber } from "./TestChamber";
+import type { ControlPointConfig } from "./types";
 
+/**
+ * Control Point Transformer:
+ * 1) Create an object
+ * 2) Configure the transformer
+ * 3) Object passes through → transforms using that config
+ */
 export class Game {
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(55, 1, 0.1, 200);
+  private readonly camera = new PerspectiveCamera(42, 1, 0.1, 200);
   private readonly renderer: WebGLRenderer;
-  private readonly world = new World({ gravity: new Vec3(0, -9.82, 0) });
+  private readonly world = new World({ gravity: new Vec3(0, -3.2, 0) });
   private readonly follow = new FollowCamera();
   private readonly units: ObjectDeliveryUnit[] = [];
-  private readonly controlPoints: ControlPoint[] = [];
-  private readonly spawners: Spawner[] = [];
+  private transformer!: ControlPoint;
   private readonly hudStat: HTMLElement;
   private transformCount = 0;
   private lastTime = performance.now();
   private running = true;
 
+  /** Live transformer configuration passed into each transform. */
+  private readonly transformerConfig: ControlPointConfig = {
+    gravityMultiplier: 1,
+    velocityScale: 1,
+    impulse: { x: 0.4, y: 0, z: 0 },
+    recipe: {
+      formId: "transformed",
+      shape: "icosahedron",
+      scale: 1.05,
+      color: 0x2b303b,
+    },
+  };
+
   constructor(host: HTMLElement) {
-    this.scene.background = new Color(0x0b1220);
-    this.scene.fog = new Fog(0x0b1220, 28, 70);
+    this.scene.background = new Color(0xb7c0cc);
 
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -51,26 +66,81 @@ export class Game {
     const hud = document.createElement("div");
     hud.id = "hud";
     hud.innerHTML = `
-      <h1>Transformer Control Point</h1>
-      <p>One unit at a time: cyan delivery object enters the yellow Control Point and becomes a pink form — momentum kept, calm lane.</p>
+      <h1>Control Point Transformer</h1>
+      <p>Create an object → set transformer config → pass through → it transforms.</p>
+      <div class="actions">
+        <button type="button" data-create>Create Object</button>
+      </div>
+      <div class="config">
+        <label>Velocity scale
+          <input data-velocity type="range" min="0.5" max="1.5" step="0.05" value="1" />
+          <span data-velocity-val>1.00</span>
+        </label>
+        <label>Gravity feel
+          <input data-gravity type="range" min="0.5" max="1.5" step="0.05" value="1" />
+          <span data-gravity-val>1.00</span>
+        </label>
+        <label>Impulse
+          <input data-impulse type="range" min="0" max="2" step="0.1" value="0.4" />
+          <span data-impulse-val>0.40</span>
+        </label>
+      </div>
       <div class="stat" data-stat>Transforms: 0</div>
     `;
     host.appendChild(hud);
     this.hudStat = hud.querySelector("[data-stat]")!;
+    this.bindControls(hud);
 
     this.setupLighting();
     this.setupLevel();
-    this.setupGameplay();
+    this.setupTransformer();
 
     window.addEventListener("resize", this.onResize);
     this.onResize();
     requestAnimationFrame(this.tick);
   }
 
+  private bindControls(hud: HTMLElement): void {
+    hud.querySelector("[data-create]")?.addEventListener("click", () => {
+      this.createAndSend();
+    });
+
+    const velocity = hud.querySelector<HTMLInputElement>("[data-velocity]")!;
+    const gravity = hud.querySelector<HTMLInputElement>("[data-gravity]")!;
+    const impulse = hud.querySelector<HTMLInputElement>("[data-impulse]")!;
+    const velocityVal = hud.querySelector("[data-velocity-val]")!;
+    const gravityVal = hud.querySelector("[data-gravity-val]")!;
+    const impulseVal = hud.querySelector("[data-impulse-val]")!;
+
+    const sync = () => {
+      this.transformerConfig.velocityScale = Number(velocity.value);
+      this.transformerConfig.gravityMultiplier = Number(gravity.value);
+      this.transformerConfig.impulse.x = Number(impulse.value);
+      velocityVal.textContent = this.transformerConfig.velocityScale.toFixed(2);
+      gravityVal.textContent =
+        this.transformerConfig.gravityMultiplier.toFixed(2);
+      impulseVal.textContent = this.transformerConfig.impulse.x.toFixed(2);
+    };
+
+    velocity.addEventListener("input", sync);
+    gravity.addEventListener("input", sync);
+    impulse.addEventListener("input", sync);
+  }
+
+  private createAndSend(): void {
+    if (this.units.length > 0) return;
+    const unit = createObject(this.scene, this.world, {
+      position: new Vec3(-10.2, 2.6, 0),
+      velocity: new Vec3(7.2, 0.15, 0),
+    });
+    this.units.push(unit);
+  }
+
   private setupLighting(): void {
-    this.scene.add(new AmbientLight(0x7f8da3, 0.55));
-    const sun = new DirectionalLight(0xffffff, 1.15);
-    sun.position.set(8, 18, 10);
+    this.scene.add(new HemisphereLight(0xe8eef8, 0x8a9099, 0.85));
+    this.scene.add(new AmbientLight(0xffffff, 0.35));
+    const sun = new DirectionalLight(0xffffff, 1.05);
+    sun.position.set(6, 16, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     this.scene.add(sun);
@@ -83,22 +153,12 @@ export class Game {
     const groundMat = new Material("ground");
     this.world.addContactMaterial(
       new ContactMaterial(groundMat, oduMaterial, {
-        friction: 0.45,
-        restitution: 0.08,
+        friction: 0.5,
+        restitution: 0.05,
       }),
     );
 
-    const ground = new Mesh(
-      new PlaneGeometry(80, 40),
-      new MeshStandardMaterial({ color: 0x1b263b, roughness: 0.9 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-
-    const grid = new GridHelper(80, 40, 0x33415c, 0x1f2a44);
-    grid.position.y = 0.01;
-    this.scene.add(grid);
+    buildTestChamber(this.scene);
 
     const groundBody = new Body({
       mass: 0,
@@ -106,46 +166,18 @@ export class Game {
       collisionFilterGroup: 2,
       collisionFilterMask: 1,
     });
-    groundBody.addShape(new Box(new Vec3(40, 0.5, 20)));
+    groundBody.addShape(new Box(new Vec3(24, 0.5, 12)));
     groundBody.position.set(0, -0.5, 0);
     this.world.addBody(groundBody);
-
-    this.camera.position.set(0, 10, 18);
-    this.camera.lookAt(0, 1, 0);
   }
 
-  private setupGameplay(): void {
-    // One clear Control Point — readable transform moment.
-    this.controlPoints.push(
-      new ControlPoint(
-        this.scene,
-        this.world,
-        new Vec3(0, 2.0, 0),
-        {
-          gravityMultiplier: 1,
-          velocityScale: 0.85,
-          impulse: { x: 0.8, y: 1.2, z: 0 },
-          recipe: {
-            formId: "transformed",
-            shape: "sphere",
-            scale: 1.1,
-            color: 0xf72585,
-          },
-        },
-        "sphere",
-      ),
+  private setupTransformer(): void {
+    this.transformer = new ControlPoint(
+      this.scene,
+      this.world,
+      new Vec3(0, 2.6, 0),
+      this.transformerConfig,
     );
-
-    this.spawners.push(
-      new Spawner({
-        position: new Vec3(-10, 3.0, 0),
-        launchVelocity: new Vec3(10, 4.0, 0),
-        intervalSeconds: 2.5,
-        jitter: 0.1,
-      }),
-    );
-
-    this.follow.nudgeToward(0, 2, 0);
   }
 
   private readonly onResize = (): void => {
@@ -162,14 +194,7 @@ export class Game {
     this.lastTime = now;
 
     this.world.step(1 / 60, dt, 3);
-
-    const maxUnits = 2;
-    for (const spawner of this.spawners) {
-      if (this.units.length >= maxUnits) break;
-      spawner.update(dt, this.scene, this.world, (unit) => {
-        this.units.push(unit);
-      });
-    }
+    this.transformer.update(dt);
 
     for (let i = this.units.length - 1; i >= 0; i--) {
       const unit = this.units[i]!;
@@ -178,25 +203,24 @@ export class Game {
         continue;
       }
 
-      for (const cp of this.controlPoints) {
-        const replacement = cp.tryTransform(
-          this.scene,
-          this.world,
-          unit,
-          (event) => {
-            this.transformCount += 1;
-            this.hudStat.textContent = `Transforms: ${this.transformCount}`;
-            this.follow.nudgeToward(
-              event.position.x,
-              event.position.y,
-              event.position.z,
-            );
-          },
-        );
-        if (replacement) {
-          this.units[i] = replacement;
-          break;
-        }
+      if (unit.formId === "delivery" && unit.body.position.x < 0.6) {
+        const targetY = 2.6;
+        const y = unit.body.position.y;
+        unit.body.velocity.y += (targetY - y) * 4 * dt;
+        unit.body.velocity.y *= 0.98;
+      }
+
+      const replacement = this.transformer.tryTransform(
+        this.scene,
+        this.world,
+        unit,
+        () => {
+          this.transformCount += 1;
+          this.hudStat.textContent = `Transforms: ${this.transformCount}`;
+        },
+      );
+      if (replacement) {
+        this.units[i] = replacement;
       }
 
       this.units[i]?.sync();
@@ -204,9 +228,9 @@ export class Game {
       const live = this.units[i];
       if (
         live &&
-        (live.body.position.y < -4 ||
-          live.body.position.x > 14 ||
-          live.body.position.x < -16)
+        (live.body.position.y < -2 ||
+          live.body.position.x > 12 ||
+          live.body.position.x < -14)
       ) {
         live.dispose(this.scene, this.world);
         this.units.splice(i, 1);
