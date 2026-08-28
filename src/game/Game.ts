@@ -100,7 +100,12 @@ export class Game {
     grid.position.y = 0.01;
     this.scene.add(grid);
 
-    const groundBody = new Body({ mass: 0, material: groundMat });
+    const groundBody = new Body({
+      mass: 0,
+      material: groundMat,
+      collisionFilterGroup: 2,
+      collisionFilterMask: 1,
+    });
     groundBody.addShape(new Box(new Vec3(40, 0.5, 20)));
     groundBody.position.set(0, -0.5, 0);
     this.world.addBody(groundBody);
@@ -114,7 +119,7 @@ export class Game {
       new ControlPoint(
         this.scene,
         this.world,
-        new Vec3(0, 1.4, 0),
+        new Vec3(0, 2.2, 0),
         {
           gravityMultiplier: 1.15,
           velocityScale: 1.05,
@@ -134,7 +139,7 @@ export class Game {
       new ControlPoint(
         this.scene,
         this.world,
-        new Vec3(8, 1.4, -2),
+        new Vec3(8, 2.2, -1),
         {
           gravityMultiplier: 0.9,
           velocityScale: 1.2,
@@ -152,10 +157,10 @@ export class Game {
 
     this.spawners.push(
       new Spawner({
-        position: new Vec3(-12, 2.5, 0),
-        launchVelocity: new Vec3(9.5, 1.5, 0),
-        intervalSeconds: 1.35,
-        jitter: 1.8,
+        position: new Vec3(-12, 3.2, 0),
+        launchVelocity: new Vec3(10.5, 2.2, 0),
+        intervalSeconds: 1.6,
+        jitter: 0.9,
       }),
     );
   }

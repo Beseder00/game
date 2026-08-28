@@ -102,6 +102,9 @@ export class ObjectDeliveryUnit implements PhysicsActor {
       material: oduMaterial,
       linearDamping: 0.01,
       angularDamping: 0.05,
+      // Units collide with ground only — not each other — so the MVP lane stays clear.
+      collisionFilterGroup: 1,
+      collisionFilterMask: 2,
     });
     this.body.addShape(createShape(recipe));
     this.body.velocity.copy(velocity);

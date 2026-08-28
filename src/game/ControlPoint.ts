@@ -28,6 +28,8 @@ export class ControlPoint {
   readonly trigger: Body;
   readonly config: ControlPointConfig;
   private readonly cooldown = new WeakSet<object>();
+  /** Approx enter radius used by the MVP distance check. */
+  private readonly radius: number;
 
   constructor(
     scene: Scene,
@@ -63,11 +65,16 @@ export class ControlPoint {
       isTrigger: true,
       mass: 0,
       position: position.clone(),
+      collisionResponse: false,
+      collisionFilterGroup: 4,
+      collisionFilterMask: 0,
     });
     if (shape === "box") {
       this.trigger.addShape(new Box(new Vec3(1.2, 1.2, 1.2)));
+      this.radius = 1.5;
     } else {
       this.trigger.addShape(new Sphere(1.35));
+      this.radius = 1.35;
     }
     world.addBody(this.trigger);
   }
@@ -140,8 +147,9 @@ export class ControlPoint {
     const dy = a.y - b.y;
     const dz = a.z - b.z;
     const distSq = dx * dx + dy * dy + dz * dz;
-    // Slightly generous vs trigger radius so enter feels snappy.
-    return distSq <= 1.55 * 1.55;
+    // Include unit half-extent so grazing passes still count as enter.
+    const enter = this.radius + 0.55;
+    return distSq <= enter * enter;
   }
 
   /** Tiny particle burst stand-in (scaled cubes that fade). */
