@@ -138,10 +138,10 @@ export class Game {
 
     this.spawners.push(
       new Spawner({
-        position: new Vec3(-10, 2.4, 0),
-        launchVelocity: new Vec3(6.5, 1.6, 0),
-        intervalSeconds: 2.8,
-        jitter: 0.15,
+        position: new Vec3(-10, 3.0, 0),
+        launchVelocity: new Vec3(10, 4.0, 0),
+        intervalSeconds: 2.5,
+        jitter: 0.1,
       }),
     );
 
