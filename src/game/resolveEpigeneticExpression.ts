@@ -32,9 +32,9 @@ function mixColor(a: number, b: number, t: number): number {
 }
 
 /** Reference scales so modulation terms are dimensionless and readable. */
-const KE_REF = 0.5 * 1 * 7.2 * 7.2;
-const J_REF = 4;
-const WEIGHT_REF = 1 * 3.2;
+export const KE_REF = 0.5 * 1 * 7.2 * 7.2;
+export const J_REF = 4;
+export const WEIGHT_REF = 1 * 3.2;
 
 export function resolveExpressionState(
   knobs: EpigeneticControls,
@@ -47,9 +47,9 @@ export function resolveExpressionState(
   // Locked chromatin (high methylation) blocks environmental rewrite.
   const openness = (1 - knobs.methylation) * (0.25 + 0.75 * knobs.plasticity);
 
-  // High |J| / impact energy raises stress; KE contributes more weakly.
+  // Stress is mostly impact (|J|). KE can open methylation, but is not a costume kick.
   const stress = clamp(
-    knobs.plasticity * 0.35 + openness * (0.65 * jNorm + 0.25 * keNorm),
+    knobs.plasticity * 0.3 + openness * (0.7 * jNorm + 0.15 * keNorm),
     0,
     1,
   );
@@ -90,11 +90,13 @@ export function pickExpressedForm(
   sample: PhysicalSample,
 ): ExpressedFormId {
   const keNorm = sample.kineticEnergy / KE_REF;
+  const jNorm = sample.impulseMagnitude / J_REF;
 
   if (state.methylation >= 0.72 || state.potency <= 0.22) {
     return "lineage";
   }
-  if (state.stress >= 0.55 && state.potency >= 0.4) {
+  // Fractured is an impact phenotype — driven by |J|, not by launch speed alone.
+  if (jNorm >= 0.85 && state.potency >= 0.4) {
     return "fractured";
   }
   if (state.compaction >= 0.72 && keNorm >= 1.15 && state.potency >= 0.35) {
@@ -106,7 +108,8 @@ export function pickExpressedForm(
   if (state.compaction <= 0.32 && state.potency >= 0.3) {
     return "expanded";
   }
-  if (keNorm >= 1.25 && state.stress < 0.5 && state.potency >= 0.35) {
+  // Elongated is a kinetic-expression bias. High |J| already took the fractured branch.
+  if (keNorm >= 1.2 && jNorm < 0.7 && state.potency >= 0.35) {
     return "elongated";
   }
   return "facultative";

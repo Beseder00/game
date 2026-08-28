@@ -119,7 +119,46 @@ export class Game {
 
     window.addEventListener("resize", this.onResize);
     this.onResize();
+    this.exposeDebug();
     requestAnimationFrame(this.tick);
+  }
+
+  /** Hidden probe for verification — not shown in the HUD. */
+  private exposeDebug(): void {
+    (
+      window as Window & {
+        __demo?: {
+          config: () => TransformerControls;
+          worldG: () => number;
+          unit: () => {
+            formId: string;
+            mass: number;
+            x: number;
+            y: number;
+            vx: number;
+            vy: number;
+            speed: number;
+          } | null;
+        };
+      }
+    ).__demo = {
+      config: () => ({ ...this.transformerConfig }),
+      worldG: () => this.world.gravity.y,
+      unit: () => {
+        const live = this.units.find((u) => u.alive);
+        if (!live) return null;
+        const v = live.body.velocity;
+        return {
+          formId: live.formId,
+          mass: live.body.mass,
+          x: live.body.position.x,
+          y: live.body.position.y,
+          vx: v.x,
+          vy: v.y,
+          speed: v.length(),
+        };
+      },
+    };
   }
 
   private bindControls(hud: HTMLElement): void {
