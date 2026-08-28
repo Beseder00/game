@@ -155,7 +155,7 @@ export class ControlPoint {
   /** Tiny particle burst stand-in (scaled cubes that fade). */
   private burst(scene: Scene, at: Vec3): void {
     const pieces: Mesh[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 6; i++) {
       const m = new Mesh(
         new BoxGeometry(0.12, 0.12, 0.12),
         new MeshStandardMaterial({

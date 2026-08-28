@@ -52,7 +52,7 @@ export class Game {
     hud.id = "hud";
     hud.innerHTML = `
       <h1>Transformer Control Point</h1>
-      <p>Delivery cubes launch into yellow trigger volumes and transform into pink spheres — momentum preserved.</p>
+      <p>One unit at a time: cyan delivery object enters the yellow Control Point and becomes a pink form — momentum kept, calm lane.</p>
       <div class="stat" data-stat>Transforms: 0</div>
     `;
     host.appendChild(hud);
@@ -83,8 +83,8 @@ export class Game {
     const groundMat = new Material("ground");
     this.world.addContactMaterial(
       new ContactMaterial(groundMat, oduMaterial, {
-        friction: 0.25,
-        restitution: 0.35,
+        friction: 0.45,
+        restitution: 0.08,
       }),
     );
 
@@ -115,19 +115,20 @@ export class Game {
   }
 
   private setupGameplay(): void {
+    // One clear Control Point — readable transform moment.
     this.controlPoints.push(
       new ControlPoint(
         this.scene,
         this.world,
-        new Vec3(0, 2.2, 0),
+        new Vec3(0, 2.0, 0),
         {
-          gravityMultiplier: 1.15,
-          velocityScale: 1.05,
-          impulse: { x: 0, y: 3.5, z: 0 },
+          gravityMultiplier: 1,
+          velocityScale: 0.85,
+          impulse: { x: 0.8, y: 1.2, z: 0 },
           recipe: {
             formId: "transformed",
             shape: "sphere",
-            scale: 1.15,
+            scale: 1.1,
             color: 0xf72585,
           },
         },
@@ -135,34 +136,16 @@ export class Game {
       ),
     );
 
-    this.controlPoints.push(
-      new ControlPoint(
-        this.scene,
-        this.world,
-        new Vec3(8, 2.2, -1),
-        {
-          gravityMultiplier: 0.9,
-          velocityScale: 1.2,
-          impulse: { x: 1.5, y: 2.2, z: 0 },
-          recipe: {
-            formId: "transformed",
-            shape: "sphere",
-            scale: 1.15,
-            color: 0xf72585,
-          },
-        },
-        "box",
-      ),
-    );
-
     this.spawners.push(
       new Spawner({
-        position: new Vec3(-12, 3.2, 0),
-        launchVelocity: new Vec3(10.5, 2.2, 0),
-        intervalSeconds: 1.6,
-        jitter: 0.9,
+        position: new Vec3(-10, 2.4, 0),
+        launchVelocity: new Vec3(6.5, 1.6, 0),
+        intervalSeconds: 2.8,
+        jitter: 0.15,
       }),
     );
+
+    this.follow.nudgeToward(0, 2, 0);
   }
 
   private readonly onResize = (): void => {
@@ -180,10 +163,11 @@ export class Game {
 
     this.world.step(1 / 60, dt, 3);
 
+    const maxUnits = 2;
     for (const spawner of this.spawners) {
+      if (this.units.length >= maxUnits) break;
       spawner.update(dt, this.scene, this.world, (unit) => {
         this.units.push(unit);
-        this.follow.setTarget(unit.mesh);
       });
     }
 
@@ -199,14 +183,18 @@ export class Game {
           this.scene,
           this.world,
           unit,
-          () => {
+          (event) => {
             this.transformCount += 1;
             this.hudStat.textContent = `Transforms: ${this.transformCount}`;
+            this.follow.nudgeToward(
+              event.position.x,
+              event.position.y,
+              event.position.z,
+            );
           },
         );
         if (replacement) {
           this.units[i] = replacement;
-          this.follow.setTarget(replacement.mesh);
           break;
         }
       }
@@ -214,7 +202,12 @@ export class Game {
       this.units[i]?.sync();
 
       const live = this.units[i];
-      if (live && live.body.position.y < -8) {
+      if (
+        live &&
+        (live.body.position.y < -4 ||
+          live.body.position.x > 14 ||
+          live.body.position.x < -16)
+      ) {
         live.dispose(this.scene, this.world);
         this.units.splice(i, 1);
       }
