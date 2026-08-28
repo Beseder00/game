@@ -20,39 +20,40 @@ import { ControlPoint } from "./ControlPoint";
 import { createObject } from "./createObject";
 import { FollowCamera } from "./FollowCamera";
 import { ObjectDeliveryUnit, oduMaterial } from "./ObjectDeliveryUnit";
+import {
+  resolvePhysicsTransform,
+  typicalIncomingPhysics,
+} from "./resolvePhysicsTransform";
 import { buildTestChamber } from "./TestChamber";
-import type { ControlPointConfig } from "./types";
+import type { TransformerControls } from "./types";
+
+const WORLD_GRAVITY_Y = -3.2;
 
 /**
  * Control Point Transformer:
- * 1) Create an object
- * 2) Configure the transformer
- * 3) Object passes through → transforms using that config
+ * create object → set physics controls → pass through → form is derived
+ * from those physics changes (not a fixed mesh swap).
  */
 export class Game {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(42, 1, 0.1, 200);
   private readonly renderer: WebGLRenderer;
-  private readonly world = new World({ gravity: new Vec3(0, -3.2, 0) });
+  private readonly world = new World({
+    gravity: new Vec3(0, WORLD_GRAVITY_Y, 0),
+  });
   private readonly follow = new FollowCamera();
   private readonly units: ObjectDeliveryUnit[] = [];
   private transformer!: ControlPoint;
   private readonly hudStat: HTMLElement;
+  private readonly hudForm: HTMLElement;
   private transformCount = 0;
   private lastTime = performance.now();
   private running = true;
 
-  /** Live transformer configuration passed into each transform. */
-  private readonly transformerConfig: ControlPointConfig = {
+  private readonly transformerConfig: TransformerControls = {
     gravityMultiplier: 1,
     velocityScale: 1,
     impulse: { x: 0.4, y: 0, z: 0 },
-    recipe: {
-      formId: "transformed",
-      shape: "icosahedron",
-      scale: 1.05,
-      color: 0x2b303b,
-    },
   };
 
   constructor(host: HTMLElement) {
@@ -66,30 +67,37 @@ export class Game {
     const hud = document.createElement("div");
     hud.id = "hud";
     hud.innerHTML = `
-      <h1>Control Point Transformer</h1>
-      <p>Create an object → set transformer config → pass through → it transforms.</p>
-      <div class="actions">
+      <div class="hud-main">
+        <div class="hud-copy">
+          <h1>Control Point Transformer</h1>
+          <p>Create an object. Set physics. Pass through — form comes from the field.</p>
+        </div>
         <button type="button" data-create>Create Object</button>
+        <div class="config">
+          <label>Velocity scale
+            <input data-velocity type="range" min="0.5" max="1.6" step="0.05" value="1" />
+            <span data-velocity-val>1.00</span>
+          </label>
+          <label>Gravity feel
+            <input data-gravity type="range" min="0.5" max="1.6" step="0.05" value="1" />
+            <span data-gravity-val>1.00</span>
+          </label>
+          <label>Impulse
+            <input data-impulse type="range" min="0" max="2" step="0.1" value="0.4" />
+            <span data-impulse-val>0.40</span>
+          </label>
+        </div>
       </div>
-      <div class="config">
-        <label>Velocity scale
-          <input data-velocity type="range" min="0.5" max="1.5" step="0.05" value="1" />
-          <span data-velocity-val>1.00</span>
-        </label>
-        <label>Gravity feel
-          <input data-gravity type="range" min="0.5" max="1.5" step="0.05" value="1" />
-          <span data-gravity-val>1.00</span>
-        </label>
-        <label>Impulse
-          <input data-impulse type="range" min="0" max="2" step="0.1" value="0.4" />
-          <span data-impulse-val>0.40</span>
-        </label>
+      <div class="hud-readout">
+        <div class="stat" data-stat>Transforms: 0</div>
+        <div class="form" data-form></div>
       </div>
-      <div class="stat" data-stat>Transforms: 0</div>
     `;
     host.appendChild(hud);
     this.hudStat = hud.querySelector("[data-stat]")!;
+    this.hudForm = hud.querySelector("[data-form]")!;
     this.bindControls(hud);
+    this.refreshPrediction();
 
     this.setupLighting();
     this.setupLevel();
@@ -120,11 +128,20 @@ export class Game {
       gravityVal.textContent =
         this.transformerConfig.gravityMultiplier.toFixed(2);
       impulseVal.textContent = this.transformerConfig.impulse.x.toFixed(2);
+      this.refreshPrediction();
     };
 
     velocity.addEventListener("input", sync);
     gravity.addEventListener("input", sync);
     impulse.addEventListener("input", sync);
+  }
+
+  private refreshPrediction(): void {
+    const predicted = resolvePhysicsTransform(
+      this.transformerConfig,
+      typicalIncomingPhysics(),
+    );
+    this.hudForm.textContent = `Will become: ${predicted.formId} — ${predicted.label}`;
   }
 
   private createAndSend(): void {
@@ -193,6 +210,10 @@ export class Game {
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
+    for (const unit of this.units) {
+      if (unit.alive) unit.applyGravityFeel(WORLD_GRAVITY_Y);
+    }
+
     this.world.step(1 / 60, dt, 3);
     this.transformer.update(dt);
 
@@ -214,9 +235,10 @@ export class Game {
         this.scene,
         this.world,
         unit,
-        () => {
+        (event) => {
           this.transformCount += 1;
           this.hudStat.textContent = `Transforms: ${this.transformCount}`;
+          this.hudForm.textContent = `Became: ${event.toFormId} — ${event.label}`;
         },
       );
       if (replacement) {
@@ -234,6 +256,7 @@ export class Game {
       ) {
         live.dispose(this.scene, this.world);
         this.units.splice(i, 1);
+        this.refreshPrediction();
       }
     }
 

@@ -14,11 +14,13 @@ import {
   ObjectDeliveryUnit,
   spawnTransformedUnit,
 } from "./ObjectDeliveryUnit";
-import type { ControlPointConfig } from "./types";
+import { resolvePhysicsTransform } from "./resolvePhysicsTransform";
+import type { TransformerControls } from "./types";
 
 export type TransformEvent = {
   fromFormId: string;
   toFormId: string;
+  label: string;
   position: { x: number; y: number; z: number };
 };
 
@@ -29,7 +31,7 @@ export type TransformEvent = {
 export class ControlPoint {
   readonly root: Group;
   readonly trigger: Body;
-  readonly config: ControlPointConfig;
+  readonly config: TransformerControls;
   private readonly cooldown = new WeakSet<object>();
   private readonly radius: number;
   private readonly vortex: Mesh;
@@ -39,7 +41,7 @@ export class ControlPoint {
     scene: Scene,
     world: World,
     position: Vec3,
-    config: ControlPointConfig,
+    config: TransformerControls,
   ) {
     this.config = config;
     this.radius = 1.55;
@@ -140,38 +142,45 @@ export class ControlPoint {
     onTransform?: (event: TransformEvent) => void,
   ): ObjectDeliveryUnit | null {
     if (!unit.alive) return null;
-    if (unit.formId === this.config.recipe.formId) return null;
+    if (unit.formId !== "delivery") return null;
     if (this.cooldown.has(unit.body)) return null;
     if (!this.overlaps(unit)) return null;
 
     this.cooldown.add(unit.body);
 
-    const fromFormId = unit.formId;
-    const impulse = new Vec3(
-      this.config.impulse.x,
-      this.config.impulse.y,
-      this.config.impulse.z,
+    const incomingSpeed = unit.body.velocity.length();
+    const recipe = resolvePhysicsTransform(this.config, {
+      mass: unit.body.mass,
+      speed: incomingSpeed,
+      velocity: {
+        x: unit.body.velocity.x,
+        y: unit.body.velocity.y,
+        z: unit.body.velocity.z,
+      },
+    });
+
+    const outgoing = unit.body.velocity.clone().scale(this.config.velocityScale);
+    outgoing.vadd(
+      new Vec3(
+        this.config.impulse.x,
+        this.config.impulse.y,
+        this.config.impulse.z,
+      ),
+      outgoing,
     );
-    const velocityScale = this.config.velocityScale;
-    const gravityBoost = new Vec3(
-      0,
-      (this.config.gravityMultiplier - 1) * -1.5,
-      0,
-    );
-    impulse.vadd(gravityBoost, impulse);
 
     const replacement = spawnTransformedUnit(
       scene,
       world,
       unit,
-      this.config.recipe,
-      velocityScale,
-      impulse,
+      recipe,
+      outgoing,
     );
 
     onTransform?.({
-      fromFormId,
+      fromFormId: unit.formId,
       toFormId: replacement.formId,
+      label: recipe.label,
       position: {
         x: unit.body.position.x,
         y: unit.body.position.y,

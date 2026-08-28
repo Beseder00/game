@@ -13,6 +13,7 @@ import {
   IcosahedronGeometry,
   Mesh,
   MeshStandardMaterial,
+  OctahedronGeometry,
   SphereGeometry,
   type Scene,
 } from "three";
@@ -20,34 +21,32 @@ import type { PhysicsActor, TransformRecipe } from "./types";
 
 export const oduMaterial = new Material("odu");
 
-const FORM_PRESETS: Record<string, TransformRecipe> = {
-  delivery: {
-    formId: "delivery",
-    shape: "box",
-    scale: 1,
-    color: 0xd7dde8,
-  },
-  transformed: {
-    formId: "transformed",
-    shape: "icosahedron",
-    scale: 1.05,
-    color: 0x2b303b,
-  },
+export const DELIVERY_RECIPE: TransformRecipe = {
+  formId: "delivery",
+  label: "Created object",
+  shape: "box",
+  scale: 1,
+  color: 0xd7dde8,
+  mass: 1,
+  stretch: { x: 1, y: 1, z: 1 },
+  angularSpeed: 0,
+  gravityScale: 1,
+  linearDamping: 0.01,
 };
-
-export function getFormPreset(formId: string): TransformRecipe {
-  return FORM_PRESETS[formId] ?? FORM_PRESETS.delivery;
-}
 
 function createGeometry(recipe: TransformRecipe) {
   const s = recipe.scale;
   switch (recipe.shape) {
     case "sphere":
-      return new SphereGeometry(0.45 * s, 24, 16);
+      return new SphereGeometry(0.48 * s, 28, 18);
     case "cylinder":
-      return new CylinderGeometry(0.35 * s, 0.35 * s, 0.9 * s, 20);
+      return new CylinderGeometry(0.28 * s, 0.28 * s, 1.1 * s, 20);
+    case "disc":
+      return new CylinderGeometry(0.62 * s, 0.62 * s, 0.18 * s, 28);
     case "icosahedron":
-      return new IcosahedronGeometry(0.55 * s, 0);
+      return new IcosahedronGeometry(0.55 * s, 1);
+    case "octahedron":
+      return new OctahedronGeometry(0.55 * s, 0);
     case "box":
     default:
       return new BoxGeometry(0.85 * s, 0.85 * s, 0.85 * s);
@@ -56,40 +55,45 @@ function createGeometry(recipe: TransformRecipe) {
 
 function createShape(recipe: TransformRecipe) {
   const s = recipe.scale;
+  const st = recipe.stretch;
   switch (recipe.shape) {
     case "sphere":
     case "icosahedron":
-      return new Sphere(0.5 * s);
+    case "octahedron":
+      return new Sphere(0.5 * s * Math.max(st.x, st.y, st.z));
+    case "disc":
+      return new Cylinder(0.62 * s * st.x, 0.62 * s * st.z, 0.18 * s * st.y, 12);
     case "cylinder":
-      return new Cylinder(0.35 * s, 0.35 * s, 0.9 * s, 12);
+      return new Cylinder(0.28 * s * st.y, 0.28 * s * st.z, 1.1 * s * st.x, 12);
     case "box":
     default:
-      return new Box(new Vec3(0.42 * s, 0.42 * s, 0.42 * s));
+      return new Box(
+        new Vec3(0.42 * s * st.x, 0.42 * s * st.y, 0.42 * s * st.z),
+      );
   }
 }
 
 function createMaterial(recipe: TransformRecipe): MeshStandardMaterial {
-  if (recipe.formId === "transformed") {
-    return new MeshStandardMaterial({
-      color: recipe.color,
-      roughness: 0.35,
-      metalness: 0.55,
-      emissive: 0x6b2dff,
-      emissiveIntensity: 0.22,
-      flatShading: true,
-    });
-  }
+  const transformed = recipe.formId !== "delivery";
   return new MeshStandardMaterial({
     color: recipe.color,
-    roughness: 0.45,
-    metalness: 0.15,
+    roughness: transformed ? 0.32 : 0.45,
+    metalness: transformed ? 0.5 : 0.15,
+    emissive: transformed ? recipe.color : 0x000000,
+    emissiveIntensity: transformed ? 0.18 : 0,
+    flatShading:
+      recipe.shape === "icosahedron" ||
+      recipe.shape === "octahedron" ||
+      recipe.shape === "box",
   });
 }
 
 export class ObjectDeliveryUnit implements PhysicsActor {
   readonly mesh: Mesh;
   readonly body: Body;
+  readonly recipe: TransformRecipe;
   formId: string;
+  gravityScale: number;
   alive = true;
 
   constructor(
@@ -97,32 +101,45 @@ export class ObjectDeliveryUnit implements PhysicsActor {
     world: World,
     position: Vec3,
     velocity: Vec3,
-    formId = "delivery",
+    recipe: TransformRecipe = DELIVERY_RECIPE,
   ) {
-    const recipe = getFormPreset(formId);
+    this.recipe = recipe;
     this.formId = recipe.formId;
+    this.gravityScale = recipe.gravityScale;
 
     this.mesh = new Mesh(createGeometry(recipe), createMaterial(recipe));
+    this.mesh.scale.set(recipe.stretch.x, recipe.stretch.y, recipe.stretch.z);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.position.set(position.x, position.y, position.z);
+    if (recipe.shape === "cylinder") {
+      this.mesh.rotation.z = Math.PI / 2;
+    }
     scene.add(this.mesh);
 
     this.body = new Body({
-      mass: 1,
+      mass: recipe.mass,
       position: position.clone(),
       material: oduMaterial,
-      linearDamping: 0.01,
+      linearDamping: recipe.linearDamping,
       angularDamping: 0.08,
       collisionFilterGroup: 1,
       collisionFilterMask: 2,
     });
     this.body.addShape(createShape(recipe));
     this.body.velocity.copy(velocity);
-    // Keep delivery cubes upright and readable on the beam path.
     this.body.fixedRotation = recipe.formId === "delivery";
     this.body.updateMassProperties();
+    if (recipe.angularSpeed > 0) {
+      this.body.angularVelocity.set(0.2, recipe.angularSpeed, 0.15);
+    }
     world.addBody(this.body);
+  }
+
+  applyGravityFeel(worldGravityY: number): void {
+    const extra = this.gravityScale - 1;
+    if (Math.abs(extra) < 0.001) return;
+    this.body.force.y += extra * this.body.mass * worldGravityY;
   }
 
   sync(): void {
@@ -153,13 +170,13 @@ export function spawnTransformedUnit(
   world: World,
   source: ObjectDeliveryUnit,
   recipe: TransformRecipe,
-  velocityScale: number,
-  impulse: Vec3,
+  outgoingVelocity: Vec3,
 ): ObjectDeliveryUnit {
-  const pos = source.body.position.clone();
-  const vel = source.body.velocity.clone().scale(velocityScale);
-  vel.vadd(impulse, vel);
-  const unit = new ObjectDeliveryUnit(scene, world, pos, vel, recipe.formId);
-  unit.formId = recipe.formId;
-  return unit;
+  return new ObjectDeliveryUnit(
+    scene,
+    world,
+    source.body.position.clone(),
+    outgoingVelocity,
+    recipe,
+  );
 }

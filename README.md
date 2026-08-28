@@ -3,8 +3,8 @@
 Not a game — a transformer.
 
 1. **Create object**
-2. **Set transformer config** (velocity scale, gravity feel, impulse)
-3. Object **passes through** the Control Point → transforms using that config
+2. **Set transformer physics** (velocity scale, gravity feel, impulse)
+3. Object **passes through** — outgoing form is derived from those physics (weight, energy, shock, buoyancy), not a fixed mesh swap
 
 ## Run
 

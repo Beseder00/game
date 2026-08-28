@@ -23,31 +23,39 @@ canvas {
 
 #hud {
   position: absolute;
-  left: 16px;
-  top: 16px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 2;
-  max-width: min(360px, calc(100vw - 32px));
-  padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  padding: 12px 16px 14px;
+  background: rgba(255, 255, 255, 0.9);
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+#hud .hud-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 20px;
+}
+
+#hud .hud-copy {
+  min-width: 220px;
+  max-width: 340px;
 }
 
 #hud h1 {
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 #hud p {
-  margin-top: 6px;
-  font-size: 0.82rem;
+  margin-top: 4px;
+  font-size: 0.78rem;
   line-height: 1.35;
   opacity: 0.8;
-}
-
-#hud .actions {
-  margin-top: 12px;
 }
 
 #hud button {
@@ -55,11 +63,12 @@ canvas {
   border: 1px solid #1a1f28;
   background: #1a1f28;
   color: #fff;
-  padding: 8px 12px;
+  padding: 10px 14px;
   font: inherit;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 #hud button:hover {
@@ -67,17 +76,20 @@ canvas {
 }
 
 #hud .config {
-  margin-top: 12px;
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  flex: 1;
+  min-width: 280px;
 }
 
 #hud label {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  font-size: 0.75rem;
-  align-items: center;
+  gap: 2px 8px;
+  font-size: 0.72rem;
+  min-width: 160px;
+  flex: 1;
 }
 
 #hud label input {
@@ -85,8 +97,18 @@ canvas {
   width: 100%;
 }
 
+#hud .hud-readout {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.78rem;
+}
+
 #hud .stat {
-  margin-top: 10px;
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+#hud .form {
+  opacity: 0.85;
 }
